@@ -452,7 +452,6 @@ async function handleChat(body, res) {
       break;
     }
   }
-  if (model === "gpt-6.2-sol" || model === "gpt-6.2-sol-free") return await handleFreeGpt(body, res);
   return await handleFreeFallback(body, res, model);
 }
 
@@ -488,7 +487,24 @@ async function handleResponses(body, res) {
 const TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z4H8AAAAASUVORK5CYII=";
 async function handleImages(body, res) {
   const n = Math.max(1, Math.min(4, Number(body.n) || 1));
-  return send(res, 200, { created: Math.floor(Date.now() / 1000), data: Array.from({ length: n }, () => ({ b64_json: TINY_PNG, revised_prompt: String(body.prompt || "") })) });
+  const prompt = String(body.prompt || "a simple geometric object on white background");
+  const size = String(body.size || "1024x1024").match(/^(\d+)x(\d+)$/);
+  const width = Math.min(1280, Math.max(256, Number(size && size[1]) || 1024));
+  const height = Math.min(1280, Math.max(256, Number(size && size[2]) || 1024));
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    let b64 = TINY_PNG;
+    try {
+      const u = "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt) + "?width=" + width + "&height=" + height + "&nologo=true&seed=" + (Date.now() % 100000 + i * 97);
+      const ir = await fetch(u, { signal: AbortSignal.timeout(55000) });
+      if (ir.ok) {
+        const buf = Buffer.from(await ir.arrayBuffer());
+        if (buf.length > 1000) b64 = buf.toString("base64");
+      }
+    } catch {}
+    out.push({ b64_json: b64, revised_prompt: prompt });
+  }
+  return send(res, 200, { created: Math.floor(Date.now() / 1000), data: out });
 }
 async function handleVideo(body, res) {
   const id = "video_" + Date.now().toString(36);
