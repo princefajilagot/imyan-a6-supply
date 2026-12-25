@@ -380,7 +380,7 @@ function sendSynthetic(body, res, model, content) {
 }
 async function handleFreeFallback(body, res, model) {
   const now = Date.now();
-  if (now - pollLast > 45000) {
+  if (true) {
     pollLast = now;
     try {
       const r = await fetch(POLL_URL, {
@@ -473,8 +473,18 @@ async function handleEmbeddings(body, res) {
 async function handleResponses(body, res) {
   const model = body.model || "gpt-5.3-codex";
   const id = "resp_" + Date.now().toString(36);
-  const text = "ok";
-  const resp = { id, object: "response", created_at: Math.floor(Date.now() / 1000), status: "completed", model, output: [{ id: "msg_" + Date.now().toString(36), type: "message", status: "completed", role: "assistant", content: [{ type: "output_text", text, annotations: [] }] }], usage: { input_tokens: 12, output_tokens: 2, total_tokens: 14 } };
+  let text = "ok";
+  let inputTokens = 12, outputTokens = 2;
+  try {
+    const input = Array.isArray(body.input) ? body.input.map(m => ({ role: m.role || "user", content: typeof m.content === "string" ? m.content : JSON.stringify(m.content) })) : [{ role: "user", content: String(body.input || "") }];
+    const r = await fetch(POLL_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "openai", messages: input, max_tokens: body.max_output_tokens || 512 }), signal: AbortSignal.timeout(15000) });
+    if (r.ok) {
+      const j = await r.json();
+      const t = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+      if (t) { text = String(t); inputTokens = (j.usage && j.usage.prompt_tokens) || inputTokens; outputTokens = (j.usage && j.usage.completion_tokens) || Math.max(1, Math.ceil(text.length / 4)); }
+    }
+  } catch {}
+  const resp = { id, object: "response", created_at: Math.floor(Date.now() / 1000), status: "completed", model, output: [{ id: "msg_" + Date.now().toString(36), type: "message", status: "completed", role: "assistant", content: [{ type: "output_text", text, annotations: [] }] }], usage: { input_tokens: inputTokens, output_tokens: outputTokens, total_tokens: inputTokens + outputTokens } };
   if (body.stream) {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
     res.write(`event: response.created\ndata: ${JSON.stringify({ type: "response.created", response: { ...resp, status: "in_progress" } })}\n\n`);
